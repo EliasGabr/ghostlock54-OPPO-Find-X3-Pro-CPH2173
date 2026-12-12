@@ -1,6 +1,6 @@
-# OPPO Reno7 5G（PFJM10）KernelSU 3.3.1 移植记录
+# OPPO Reno7 5G（PFJM10）KernelSU 3.3.2 移植记录
 
-本目录是 KernelSU v3.3.1 针对本机内核 `5.4.254-qgki-gaa96eae94d32` 的移植，
+本目录是 KernelSU v3.3.2 针对本机内核 `5.4.254-qgki-gaa96eae94d32` 的移植，
 以运行时内核模块（late-load）方式加载，不改动 boot.img / 任何分区。
 
 ## 文件放置（重要）
@@ -21,8 +21,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `kernelsu.ko` | 预编译模块（KSU_VERSION 32680，uapi 5），放 `/data/local/tmp/` |
-| `/data/local/tmp/kernelsu.sh` | ghostlock54 启动时释放（覆盖），默认模式执行它加载模块，`-s` 可手动执行 |
+| `kernelsu.ko` | 预编译模块（KSU_VERSION 32767，uapi 7），放 `/data/local/tmp/` |
 | `SUMMARY_5.4_KSU.md` | 本文件，移植全过程与踩坑记录 |
 | `src/` | 模块源码（派生自 KernelSU，GPL-2.0） |
 | `build.sh` | 交叉编译脚本（需要配套内核源码树） |
@@ -48,12 +47,13 @@
 > 需要 exploit 自带 root shell（不加载 KernelSU）时用 `ghostlock54 -s/--shell`；
 > 默认模式以 KernelSU late-load 为主路径。
 
-加载行为（`kernelsu.sh`，由 `ghostlock54` 释放）：
-1. 检查 `/data/local/tmp/kernelsu.ko`（**根目录**），不存在则提示放置位置并退出（exit 1）
-2. 模块已加载 → 跳过（不卸载、不杀进程）
-3. 否则在 `kptr_restrict=1`（普通用户读不到 /proc/kallsyms、root 可读）下流式解析
-   `kallsyms_lookup_name` 地址，传给模块的 `kln=` 参数后 `finit_module`（失败回退 `init_module`）
-4. 加载完成后提示手动打开 KernelSU Manager，由 Manager 获取新模块的驱动 fd
+加载行为（全部由 `ghostlock54` 内置完成，无脚本）：
+1. 默认模式提权成功后释放内嵌模块到 `/data/local/tmp/kernelsu.ko`
+   （已存在则跳过，`-f` 覆盖；`-m` 指定路径默认只加载不释放，`-f` 才释放/覆盖）
+2. 模块已加载（`/sys/module/kernelsu` 存在）→ 跳过（不卸载、不杀进程）
+3. 否则 `finit_module`，参数 `kln=0x<runtime_text+0x368354> level=3`：
+   `kln` 来自 exploit 的 text base 泄漏，不依赖 `/proc/kallsyms`，也不需要 root shell
+4. 加载成功提示手动打开 KernelSU Manager；失败回退临时 root shell 并按失败状态返回
 
 模块是运行时加载，**重启后需重新加载**（重新跑 `ghostlock54` 即可；
 或 `ghostlock54 -s` 进 root shell 后手动 insmod）。
@@ -61,7 +61,7 @@
 ## 已验证功能
 
 - 模块加载后：`ksu: applied kernelsu rules on 5.4`（sepolicy 注入成功）
-- Manager 识别：`Crowning manager: uid=10264`（官方 3.3.1 APK 签名校验通过）
+- Manager 识别：`Crowning manager: uid=10264`（官方 3.3.2 APK 签名校验通过）
 - Manager 获取 root：ksud 拿 fd → ioctl `GRANT_ROOT`(0x4b01) → escape → 执行 sh（uid 0）
 - 已授权 app 终端里 `su` → `uid=0(root) context=u:r:ksu:s0`
 - su 后端使用 **Manager APK 目录下的 `lib/arm64/libksud.so`**（不再依赖 /data/adb/ksud）

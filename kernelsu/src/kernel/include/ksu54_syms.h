@@ -35,6 +35,27 @@ static inline unsigned long ksu54_blr(void *fn, unsigned long a0, unsigned long 
     return x0;
 }
 
+/* six-argument variant, e.g. avc_has_perm(state, ssid, tsid, tclass, perms, ad) */
+static inline unsigned long ksu54_blr6(void *fn, unsigned long a0, unsigned long a1,
+                                       unsigned long a2, unsigned long a3, unsigned long a4,
+                                       unsigned long a5)
+{
+    register unsigned long x0 asm("x0") = a0;
+    register unsigned long x1 asm("x1") = a1;
+    register unsigned long x2 asm("x2") = a2;
+    register unsigned long x3 asm("x3") = a3;
+    register unsigned long x4 asm("x4") = a4;
+    register unsigned long x5 asm("x5") = a5;
+    register unsigned long x9 asm("x9") = (unsigned long)fn;
+
+    asm volatile("mov x8, x9\n\tblr x8"
+                 : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x9)
+                 :
+                 : "x6", "x7", "x8", "x10", "x11", "x12", "x13", "x14", "x15", "x16",
+                   "x17", "lr", "cc", "memory");
+    return x0;
+}
+
 /* typed wrappers */
 long ksu54_ksys_unshare(unsigned long flags);
 int ksu54_path_mount(const char *dev_name, struct path *path, const char *type_page,

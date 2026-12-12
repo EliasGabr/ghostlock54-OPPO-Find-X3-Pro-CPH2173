@@ -24,7 +24,15 @@ void ksu_release_module(void) {
   if (fd < 0 && errno == EEXIST) {
     existed = 1;
     if (!g_force_release) {
-      pr_info("[KSU] %s exists, not overwritten (use -f to force)\n", path);
+      /* After an upgrade the old ko is still on disk and would be the one
+       * loaded, so make the mismatch loud instead of silently skipping. */
+      struct stat st;
+      if (stat(path, &st) == 0 && (size_t)st.st_size != len) {
+        pr_warning("[KSU] %s is a different build (%lld bytes, embedded %zu); "
+                   "use -f to overwrite\n", path, (long long)st.st_size, len);
+      } else {
+        pr_info("[KSU] %s exists, not overwritten (use -f to force)\n", path);
+      }
       return;
     }
     fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);

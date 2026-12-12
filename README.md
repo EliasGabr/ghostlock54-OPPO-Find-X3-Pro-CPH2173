@@ -2,7 +2,7 @@ GhostLock54 for OPPO Reno7 5G
 
 针对 OPPO Reno7 5G（型号 OP5227）的 GhostLock（CVE-2026-43499）移植版。
 
-目标内核：5.4.254-qgki-gaa96eae94d32，Android 12。
+目标内核：5.4.254-qgki-gaa96eae94d32，Android 13。
 
 本程序通过 futex PI 越界写获得内核任意写原语，把目标进程的 cred 指针整体替换为 init_cred，并清掉 seccomp，达到：
 
@@ -53,12 +53,8 @@ KernelSU Manager 的"隐藏 SELinux 修改"在官方实现里依赖 5.6+ 的 `se
 8. App 的 `setprocattr` 由系统策略直接拒绝（无权限），不需要额外 hook
 9. root / ksud / Manager 自身豁免
 
-调试接口：
-
-```sh
-cat /proc/ksu54_hideinfo        # state/types/bytes/av/sp/cx/hits/skips/rej
-echo av=2 > /proc/ksu54_hidectl # 1=计数 2=重定向 0=关闭
-```
+该特性由 Manager 的 `selinux_hide` 开关（`KSU_FEATURE_SELINUX_HIDE`）统一控制，
+模块不额外导出 /proc 调试接口；开关状态可用 `GET_FEATURE` ioctl 查询。
 
 防内核崩溃提示
 
@@ -83,7 +79,7 @@ src/main.c       # 参数解析与 exploit 流程
 
 ```
 kernelsu/src/kernel/kernelsu.ko           # make 编出来的模块（带调试段）
-kernelsu/src/kernel/kernelsu.stripped.ko  # 内嵌用的副本（STRIP=1 时 strip，约 325KB；STRIP=0 时是指向 kernelsu.ko 的符号链接）
+kernelsu/src/kernel/kernelsu.stripped.ko  # 内嵌用的副本（STRIP=1 时 strip，约 356KB；STRIP=0 时是指向 kernelsu.ko 的符号链接）
 kernelsu/src/kernel/kernelsu_ko.o         # objcopy 出来的 blob 对象（链接用，链接完可删）
 ghostlock54                               # 最终单文件
 ```
@@ -91,10 +87,10 @@ ghostlock54                               # 最终单文件
 运行时 ghostlock54 释放到 /data/local/tmp 的文件名始终是 `kernelsu.ko`。
 
 ```sh
-make            # 默认 STRIP=1：内嵌前去掉 ko 的调试段（ko 约 325KB，二进制约 360KB）
-make STRIP=0    # 保留完整 ko（约 5.7MB，二进制约 5.8MB）
+make            # 默认 STRIP=1：内嵌前去掉 ko 的调试段（stripped ko 约 356KB，二进制约 397KB）
+make STRIP=0    # 保留完整 ko（约 7.3MB，二进制约 7.4MB）
 make KO_SRC=/path/to/kernelsu.ko   # 不编模块，直接内嵌自定义 ko
-make KSU_VERSION=32715   # 指定模块版本号（需与 Manager 对齐；默认读 kernelsu/KSU_VERSION）
+make KSU_VERSION=32767   # 指定模块版本号（需与 Manager 对齐；默认读 kernelsu/KSU_VERSION）
 make module     # 只编模块 -> kernelsu/src/kernel/kernelsu.ko
 make clean
 ```
@@ -133,7 +129,7 @@ adb shell -t /data/local/tmp/ghostlock54 -m /path/to/kernelsu.ko
 adb shell -t /data/local/tmp/ghostlock54 -h
 ```
 
-· `-s/--shell`：程序跑完后，终端会直接变成 # 提示符（uid=0，全 cap，context u:r:shell:s0），可以直接执行 id / getenforce / cat /proc/self/attr/current；**不加载 KernelSU**，exit 后 root 消失。
+· `-s/--shell`：程序跑完后，终端会直接变成 # 提示符（uid=0，全 cap，context u:r:kernel:s0），可以直接执行 id / getenforce / cat /proc/self/attr/current；**不加载 KernelSU**，exit 后 root 消失。
 · 默认：不弹 #。exploit 拿到内核任意写、把 cred 换成 init_cred、切 permissive，然后直接 finit_module 加载模块（默认 /data/local/tmp/kernelsu.ko），完成后提示手动打开 KernelSU Manager；之后用 Manager 授权 app，在 app 终端里 su 拿 u:r:ksu:s0 的 root shell。
 
 程序输出示例（child 阶段）：
@@ -263,7 +259,7 @@ write_value() 每次消耗一个 fake lock 窗口，windows[] 共 10 个：
 
 KernelSU 集成
 
-本仓库附带 KernelSU 3.3.1 的 5.4.254 移植（kernelsu/ 目录），配合 GhostLock54 把手动 root 升级成完整的 root 管理方案。
+本仓库附带 KernelSU 3.3.2 的 5.4.254 移植（kernelsu/ 目录），配合 GhostLock54 把手动 root 升级成完整的 root 管理方案。
 
 加载逻辑已集成进 ghostlock54 本体，不再需要任何 sh 脚本。文件放置（重要）：两个文件都放在 /data/local/tmp/ 根目录：
 
@@ -286,15 +282,17 @@ SELinux：模块默认 setenforce 1（强制模式）；若某状态（例如旧
 
 kernelsu/ 目录下的源代码派生自 [KernelSU](https://github.com/tiann/KernelSU)，按 [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html) 分发，与主仓库的 [Apache-2.0](LICENSE) 分开。
 
-变更说明（相对上一版）
+变更说明（v17.0，相对 v16.0）
 
-· KernelSU 加载逻辑改为幽灵脚本：ghostlock54 启动时释放 /data/local/tmp/kernelsu.sh（覆盖），默认模式执行它加载模块，-s 模式可手动执行；新增 -m/--module 与 -h/--help 参数。
-· 新增 `-s/--shell`：只开 root shell（保持 u:r:kernel:s0，不 setcon），不加载 KernelSU；默认模式加载模块并提示打开 Manager。
-· 新增 kernelsu.sh 释放：ghostlock54 每次启动时把内嵌的加载脚本写到 /data/local/tmp/kernelsu.sh（已存在则覆盖），方便在 `-s` 的 root shell 里手动加载模块。
-· 单文件发布：kernelsu.ko 内嵌进 ghostlock54，运行时释放到 /data/local/tmp/kernelsu.ko；发行版只提供 ghostlock54 一个文件。
-· 删除 write_value(child_task + 0x8d0, 0)：adb shell 场景下子进程 seccomp.mode 本来就是 0，该写为空操作。写入次数由 5 次降到 4 次，减少一次 PI 竞态失败点，成功率由约 80% 提升。若在 App 进程内跑（父进程带 seccomp filter），需要把这步加回。
-· log_context 保留：攻击前后打印进程上下文（纯文件 IO，读 /proc/self/attr/current）。
-· 编译命令：make（src/*.c 编译成 .o，与内嵌 kernelsu.ko 的 blob 对象一起链接；见上方「编译」）。
+· 内核模块 rebase 到上游 KernelSU v3.3.2（commit fdd2012），KSU_VERSION 32680/32715 → **32767**，UAPI 5/6 → **7**（UID policy 快照与变更通知），与 Manager v3.3.2 对齐。
+· 5.4 移植增量整体前移：`include/compat54.h`、`ksu54_syms`（kln 蹦床）、`ksu54_hooks`（直钩 syscall 表）、`selinux_hide54`、`rules54`（原生 sepolicy 注入）、`ksu54_ksudpath`（Manager APK 内 libksud.so 作为 su 后端）全部保留。
+· 新增 `ksu54_blr6` 六参蹦床 + `avc_has_perm` 运行时解析：上游 v3.3.2 要求 `SET_SEPOLICY` 具备 avc `LOAD_POLICY` 权限，而该 5.4 vendor 内核不导出 `avc_has_perm`/`selinux_state`。
+· `symbol_resolver.c` 改为双实现：`#ifndef KSU_54` 保留上游全量实现，`#else` 为 kln 版本，后续 rebase 冲突面更小。
+· 5.4 规则补齐上游新增的 `logd -> ksu process getattr`；late-load 下按上游关闭 ksud execve hook（`ksu_stop_ksud_execve_hook`）。
+· 升级提示：默认路径已存在旧 `kernelsu.ko` 时仍不覆盖，但若尺寸与内嵌版本不一致会显式告警；升级请加 `-f`（或先删除旧 ko），否则会加载旧模块。
+· 文档修正：`-s` 的 context 是 `u:r:kernel:s0`；移除从未实现的 `/proc/ksu54_hideinfo` 调试口描述；删除已不存在的 kernelsu.sh 相关说明。
+· 编译命令不变：`make`（src/*.c 编译成 .o，与内嵌 kernelsu.ko 的 blob 对象一起链接）。
+· **验证范围**：v17.0 目前只做了编译验证（零 warning、modpost 无未定义符号、vermagic 匹配、运行时 kln 符号名逐一比对 vmlinux）；BL 未解锁，未在设备上运行 exploit 做运行时验证。
 
 许可证
 

@@ -1,6 +1,6 @@
-# 面向 OPPO Reno7 5G（PFJM10）的 KernelSU 3.3.1 移植
+# 面向 OPPO Reno7 5G（PFJM10）的 KernelSU 3.3.2 移植
 
-本目录是 KernelSU v3.3.1 针对本机内核 `5.4.254-qgki-gaa96eae94d32` 的移植，以运行时内核模块（late-load）加载，不改动 boot.img / 任何分区。
+本目录是 KernelSU v3.3.2 针对本机内核 `5.4.254-qgki-gaa96eae94d32` 的移植，以运行时内核模块（late-load）加载，不改动 boot.img / 任何分区。
 
 ## 文件放置（重要）
 
@@ -28,24 +28,27 @@ KernelSU 加载逻辑已集成进 `ghostlock54` 本体，**不再需要任何 sh
 
 | 文件 | 说明 |
 |---|---|
-| `kernelsu.ko` | 预编译模块（KSU_VERSION 32680，uapi 5） |
+| `kernelsu.ko` | 预编译模块（KSU_VERSION 32767，uapi 7） |
 | `SUMMARY_5.4_KSU.md` | 完整移植记录（所有坑与修复，中文） |
 | `src/` | 模块源码（派生自 KernelSU，GPL-2.0） |
 | `build.sh` | 交叉编译脚本（需要配套内核源码树） |
 
-## 加载脚本行为
+## 加载行为（ghostlock54 内置）
 
-1. 检查 `/data/local/tmp/kernelsu.ko`（**根目录**），不存在则提示放置位置并退出
-2. 模块已加载 → 直接退出（不卸载、不杀进程）
-3. 否则在 `kptr_restrict=1`（普通用户读不到 kallsyms、root 可读）下解析 `kallsyms_lookup_name` 地址，通过 `kln=` 参数传给模块后 `insmod`
-4. 强制停止并重新启动 KernelSU Manager（`am force-stop` + `am start`），让 Manager 加载新模块的驱动
+1. 默认模式提权成功后释放内嵌的 `kernelsu.ko` 到 `/data/local/tmp/kernelsu.ko`
+   （已存在则跳过，`-f` 覆盖；`-m` 指定路径时默认不释放，加 `-f` 才释放/覆盖）
+2. `/sys/module/kernelsu` 已存在 → 跳过加载（不卸载、不杀进程）
+3. 否则 `finit_module(fd, "kln=0x<runtime_text+0x368354> level=3")`，
+   `kln` 由 exploit 泄漏的 text base 直接算出，不读 `/proc/kallsyms`、不需要 root shell
+4. 加载失败时回退到一个临时 root shell，退出后按失败状态返回；成功后提示手动打开 KernelSU Manager
 
 ## 稳定性说明（重要）
 
-加载脚本里 Manager 的 `am force-stop` / `am start` **不要加输出重定向**（`2>/dev/null`、`>/dev/null 2>&1`）。
-实测：带重定向时 `am` 立即返回、杀/拉节奏极快，小概率触碰 exploit 遗留的内核 PI 状态导致 panic
-（`futex_lock_pi → rt_mutex_cleanup_proxy_lock → rb_erase`）；去掉重定向让 `am` 输出走终端后，
-执行节奏自然放缓，长时间运行未再出现该概率性恐慌。
+- **不要 rmmod 热换模块**：直钩的 syscall 表项在卸载窗口内被并发进程命中会触发内核恐慌
+  （曾实测 panic：`in_group_p` 访问已释放的模块内存）。换版本请重启后在干净状态加载。
+- 恢复系统正常状态（SELinux 回到 enforcing、清理内核残留）只能重启。
+- 旧版加载脚本（`kernelsu.sh` + `am force-stop/start`）已移除；当时关于 `am` 重定向的节奏
+  教训保留在此仅作历史参考，当前由 `ghostlock54` 内部 `finit_module` 加载，不重启 Manager 进程。
 
 ## SELinux 模式
 

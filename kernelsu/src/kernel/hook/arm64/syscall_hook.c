@@ -199,7 +199,9 @@ bool ksu_has_syscall_hook(int nr)
 
 void __init ksu_syscall_hook_init(void)
 {
+#ifndef KSU_54
     int ni_slot;
+#endif
 
     memset(syscall_hooks, 0, sizeof(syscall_hooks));
 
