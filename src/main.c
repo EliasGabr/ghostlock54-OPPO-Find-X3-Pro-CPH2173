@@ -8,7 +8,6 @@ void usage(const char *prog) {
           "Usage: %s [OPTIONS]\n"
           "\n"
           "Options:\n"
-          "  -m, --module PATH   Load module from PATH (release only with -f; default: /data/local/tmp/kernelsu.ko)\n"
           "  -h, --help          Show this help\n"
           "\n"
           "Special:\n"
@@ -29,20 +28,6 @@ int main(int argc, char **argv) {
     if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
       usage(argv[0]);
       return 0;
-    } else if (strcmp(argv[i], "-m") == 0 || strcmp(argv[i], "--module") == 0) {
-      if (i + 1 >= argc || argv[i + 1][0] == '\0' || argv[i + 1][0] == '-') {
-        pr_warning("missing value for %s\n", argv[i]);
-        usage(argv[0]);
-        return 2;
-      }
-      if (strlen(argv[i + 1]) >= sizeof(g_module_path)) {
-        pr_warning("module path too long (max %zu): %s\n",
-                   sizeof(g_module_path) - 1, argv[i + 1]);
-        usage(argv[0]);
-        return 2;
-      }
-      snprintf(g_module_path, sizeof(g_module_path), "%s", argv[++i]);
-      g_module_given = 1;
     } else if (strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "--shell") == 0) {
       g_shell_mode = 1;
       if (i + 1 < argc && argv[i + 1][0] != '\0' && argv[i + 1][0] != '-') {
@@ -81,11 +66,6 @@ int main(int argc, char **argv) {
                "--leak-y-only are mutually exclusive\n");
     usage(argv[0]);
     return 2;
-  }
-  /* -m 只对默认模式有意义（其他模式不加载模块） */
-  if (g_module_given && mode_count > 0) {
-    pr_info("note: -m/--module is ignored with --shell/--permissive-only/"
-            "--leak-only/--leak-y-only\n");
   }
   /* -f 只对默认模式（会释放文件）有意义 */
   if (g_force_release && mode_count > 0) {
@@ -250,15 +230,8 @@ int main(int argc, char **argv) {
       _exit(1);
     }
 
-    /* 提权后释放（仅默认模式）：
-     * - 无 -m：释放内嵌 ko 到默认路径（已存在则跳过，-f 覆盖）
-     * - 有 -m：不释放，直接加载指定路径；加 -f 才强制释放/覆盖到该路径
-     */
-    if (!g_module_given || g_force_release) {
-        ksu_release_module();
-    } else {
-        pr_info("[KSU] -m given without -f, using existing module at %s\n", g_module_path);
-    }
+    /* 提权后释放内嵌 ko 到固定路径（已存在则跳过，-f 覆盖） */
+    ksu_release_module();
     TIMER("module release done");
 
     /* kln 由 runtime_text + 固定偏移算出，直接 finit_module 加载
@@ -269,9 +242,9 @@ int main(int argc, char **argv) {
       load_ok = 1;
     } else {
       TIMER("opening module");
-      int mfd = open(g_module_path, O_RDONLY | O_CLOEXEC);
+      int mfd = open(KSU_MODULE_PATH, O_RDONLY | O_CLOEXEC);
       if (mfd < 0) {
-        pr_warning("[KSU] cannot open %s: %s\n", g_module_path, strerror(errno));
+        pr_warning("[KSU] cannot open %s: %s\n", KSU_MODULE_PATH, strerror(errno));
       } else {
         char mparams[64];
         snprintf(mparams, sizeof(mparams), "kln=0x%llx level=3",

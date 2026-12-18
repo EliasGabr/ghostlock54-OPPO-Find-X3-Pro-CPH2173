@@ -4,7 +4,7 @@
 
 ## 文件放置（重要）
 
-`kernelsu.ko` 放在 `/data/local/tmp/` **根目录**（或任意路径，用 `-m/--module` 指定）：
+`kernelsu.ko` 放在 `/data/local/tmp/` **根目录**（固定路径）：
 
 ```
 /data/local/tmp/ghostlock54
@@ -17,7 +17,7 @@ KernelSU 加载逻辑已集成进 `ghostlock54` 本体，**不再需要任何 sh
 
 ## 配合 GhostLock54 使用
 
-- **当前版本（v7.0+）**：运行 `ghostlock54`（可加 `-m/--module` 指定 ko 路径、`-h/--help` 查看帮助），
+- **当前版本（v7.0+）**：运行 `ghostlock54`（`-h/--help` 查看帮助），
   exploit 自动完成提权 + 加载模块，结束后提示手动打开 KernelSU Manager。在 Manager 里给需要的 app 授权后，
   任意已授权 app 的终端里 `su` 即可得到 `u:r:ksu:s0` 的 root shell。
 - **v6.x 及以下**：`ghostlock54` 自动执行 `/data/local/tmp/load_ksu_54.sh`（脚本已从本仓库移除，仅历史发行版保留）。
@@ -36,7 +36,7 @@ KernelSU 加载逻辑已集成进 `ghostlock54` 本体，**不再需要任何 sh
 ## 加载行为（ghostlock54 内置）
 
 1. 默认模式提权成功后释放内嵌的 `kernelsu.ko` 到 `/data/local/tmp/kernelsu.ko`
-   （已存在则跳过，`-f` 覆盖；`-m` 指定路径时默认不释放，加 `-f` 才释放/覆盖）
+   （已存在则跳过，`-f` 覆盖）
 2. `/sys/module/kernelsu` 已存在 → 跳过加载（不卸载、不杀进程）
 3. 否则 `finit_module(fd, "kln=0x<runtime_text+0x368354> level=3")`，
    `kln` 由 exploit 泄漏的 text base 直接算出，不读 `/proc/kallsyms`、不需要 root shell

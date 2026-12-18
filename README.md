@@ -18,7 +18,7 @@ GhostLock54 for OPPO Reno7 5G
 与本 exploit 配套的文件统一放在 /data/local/tmp/ 根目录，不要再放子目录：
 
 · /data/local/tmp/ghostlock54 —— 编译产物
-· /data/local/tmp/kernelsu.ko —— KernelSU 模块，**内嵌在 ghostlock54 里，运行时释放（已存在则跳过，-f 覆盖）**；`-m/--module` 指定加载路径（不释放，加 `-f` 才释放/覆盖到该路径）
+· /data/local/tmp/kernelsu.ko —— KernelSU 模块，**内嵌在 ghostlock54 里，运行时释放（已存在则跳过，-f 覆盖）**
 
 KernelSU 加载不再经过 shell 脚本：默认模式提权成功后，子进程直接用
 `finit_module` 系统调用加载模块（`kln` 由 `runtime_text + 0x368354` 算出），
@@ -105,14 +105,14 @@ nm -u ghostlock54 | grep -i selinux    # 应无输出（已不再链接 libselin
 
 运行
 
-ghostlock54 是**单文件**：kernelsu.ko 已内嵌，运行时释放到 /data/local/tmp/kernelsu.ko（存在则跳过，-f 覆盖）；`-m` 改为只加载指定路径（不释放，加 `-f` 才释放/覆盖到该路径）。
+ghostlock54 是**单文件**：kernelsu.ko 已内嵌，运行时释放到固定路径 /data/local/tmp/kernelsu.ko（存在则跳过，-f 覆盖）。模块路径不可用参数更改。
 
 ```sh
 adb push ghostlock54 /data/local/tmp/ghostlock54
 adb shell chmod 755 /data/local/tmp/ghostlock54
 ```
 
-只允许 uid 0（root）或 uid 2000（shell，adb shell）运行，其它 uid 直接输出 `Permission denied`（无颜色）。
+不再限制运行 uid（v12.4 起移除）；但 App 进程带 seccomp filter，实际请用 `adb shell`（uid 2000）或 root 启动。
 `-s/--shell` 只开一个 root shell，**不加载 KernelSU**（适合临时执行一次 root 命令）：
 
 ```sh
@@ -123,8 +123,6 @@ adb shell -t /data/local/tmp/ghostlock54 -s
 
 ```sh
 adb shell -t /data/local/tmp/ghostlock54
-# 指定其它模块路径：
-adb shell -t /data/local/tmp/ghostlock54 -m /path/to/kernelsu.ko
 # 查看帮助：
 adb shell -t /data/local/tmp/ghostlock54 -h
 ```
@@ -270,7 +268,7 @@ KernelSU 集成
 
 流程：
 
-1. 运行 ghostlock54（可加 -m/--module 指定其它 ko 路径；-s/--shell 只开 root shell 不加载 KSU；-h/--help 查看帮助）
+1. 运行 ghostlock54（-s/--shell 只开 root shell 不加载 KSU；-h/--help 查看帮助）
 2. exploit 提权成功后直接 finit_module 加载模块（kln 由 runtime_text 算出），完成后提示手动打开 KernelSU Manager
 3. 在 Manager 里给需要的 app 授权；之后任意已授权 app 的终端里 su 即可得到 u:r:ksu:s0 的 root shell
 
@@ -281,6 +279,10 @@ SELinux：模块默认 setenforce 1（强制模式）；若某状态（例如旧
 详见 kernelsu/README.md 与 kernelsu/SUMMARY_5.4_KSU.md（移植全过程与踩坑记录，包括 ColorOS 隐藏内核反提权 oplus_root_check 的绕过、5.4 原生 sepolicy 注入、终端 su 修复、rmmod panic 教训等）。
 
 kernelsu/ 目录下的源代码派生自 [KernelSU](https://github.com/tiann/KernelSU)，按 [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html) 分发，与主仓库的 [Apache-2.0](LICENSE) 分开。
+
+变更说明（v17.1）
+
+· 移除 `-m/--module`：模块路径固定为 `/data/local/tmp/kernelsu.ko`；`-f` 保留（覆盖已存在的 ko）。旧的 `-m` 各种边界（不存在/文件/目录）随之不存在。
 
 变更说明（v17.0，相对 v16.0）
 

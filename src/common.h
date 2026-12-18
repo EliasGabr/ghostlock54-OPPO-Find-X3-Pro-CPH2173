@@ -79,6 +79,7 @@
 #define CMP_REQUEUE_PI_PRIVATE (FUTEX_CMP_REQUEUE_PI | FUTEX_PRIVATE)
 
 /* ---------------- globals ---------------- */
+#define KSU_MODULE_PATH "/data/local/tmp/kernelsu.ko"
 extern struct timespec t_start;
 extern uint64_t runtime_text;
 extern uint64_t k_init_task;
@@ -103,8 +104,6 @@ extern atomic_int respray_ready, respray_done;
 extern atomic_uintptr_t respray_parent, respray_value, respray_lock;
 extern unsigned fake_lock_index;
 extern int y_leak_only;
-extern char g_module_path[256];
-extern int g_module_given;
 extern int g_leak_only;
 extern int g_shell_mode;
 extern int g_force_release;

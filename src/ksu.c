@@ -15,7 +15,7 @@ extern const unsigned char _binary_kernelsu_ko_start[];
 extern const unsigned char _binary_kernelsu_ko_end[];
 
 void ksu_release_module(void) {
-  const char *path = g_module_path;
+  const char *path = KSU_MODULE_PATH;
   size_t len = (size_t)(_binary_kernelsu_ko_end - _binary_kernelsu_ko_start);
   if (!len) { pr_warning("[KSU] embedded module is empty\n"); return; }
 

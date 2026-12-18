@@ -13,7 +13,7 @@
 ```
 
 `ghostlock54` 内部直接解析 `kallsyms_lookup_name` 并加载
-`/data/local/tmp/kernelsu.ko`（默认路径，可用 `-m/--module` 覆盖）。
+`/data/local/tmp/kernelsu.ko`（固定路径）。
 旧文档里的 `/data/local/tmp/kernelsu/...` 子目录写法和 `/storage/emulated/0/Download/...`
 写法均已废弃。
 
@@ -49,7 +49,7 @@
 
 加载行为（全部由 `ghostlock54` 内置完成，无脚本）：
 1. 默认模式提权成功后释放内嵌模块到 `/data/local/tmp/kernelsu.ko`
-   （已存在则跳过，`-f` 覆盖；`-m` 指定路径默认只加载不释放，`-f` 才释放/覆盖）
+   （已存在则跳过，`-f` 覆盖）
 2. 模块已加载（`/sys/module/kernelsu` 存在）→ 跳过（不卸载、不杀进程）
 3. 否则 `finit_module`，参数 `kln=0x<runtime_text+0x368354> level=3`：
    `kln` 来自 exploit 的 text base 泄漏，不依赖 `/proc/kallsyms`，也不需要 root shell
