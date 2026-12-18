@@ -138,14 +138,17 @@ static void ksu_mnt_ns_individual(void)
     }
 
     // make root mount private
+#ifdef KSU_54
+    /* 5.4 do_mount() takes a user-space dir path; "/" resolves to the same
+     * root mount the path_mount(root_path) form operates on. */
+    const char __user *root = userspace_stack_buffer("/", 2);
+    int pm_ret = root ? ksu54_path_mount(NULL, root, NULL, MS_PRIVATE | MS_REC, NULL) : -ENOMEM;
+#else
     struct path root_path;
     get_fs_root(current->fs, &root_path);
-#ifdef KSU_54
-    int pm_ret = ksu54_path_mount(NULL, &root_path, NULL, MS_PRIVATE | MS_REC, NULL);
-#else
     int pm_ret = path_mount(NULL, &root_path, NULL, MS_PRIVATE | MS_REC, NULL);
-#endif
     path_put(&root_path);
+#endif
 
     if (pm_ret < 0) {
         pr_err("failed to make root private, err: %d\n", pm_ret);

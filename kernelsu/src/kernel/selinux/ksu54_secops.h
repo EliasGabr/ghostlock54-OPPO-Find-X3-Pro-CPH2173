@@ -42,6 +42,7 @@ int ksu54_security_read_policy(struct selinux_state *state, void **data, size_t 
 int ksu54_security_load_policy(struct selinux_state *state, void *data, size_t len);
 int ksu54_policydb_read(struct policydb *p, struct policy_file *fp);
 int ksu54_policydb_write(struct policydb *p, struct policy_file *fp);
+void ksu54_policydb_destroy(struct policydb *p);
 
 /* Rule-builder shims used inside sepolicy.c */
 #define hashtab_insert(h, k, d) ksu54_hashtab_insert((h), (k), (d))

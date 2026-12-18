@@ -96,6 +96,14 @@ int main(int argc, char **argv) {
 
   uint64_t slide = runtime_text - LINK_TEXT;
   uint64_t data_delta = k_selinux_state - (runtime_text + OFF_SELINUX_STATE);
+  if ((data_delta & UINT64_C(0xfff)) ||
+      (int64_t)data_delta < -INT64_C(0x2000000) ||
+      (int64_t)data_delta > INT64_C(0x40000000)) {
+      pr_error("inconsistent kernel layout: text=0x%llx selinux_state=0x%llx delta=0x%llx\n",
+               (unsigned long long)runtime_text,
+               (unsigned long long)k_selinux_state,
+               (unsigned long long)data_delta);
+  }
   k_init_task = runtime_text + OFF_INIT_TASK + data_delta;
   uint64_t log_start = runtime_text + OFF_LOG_BUF + data_delta;
   k_write_value = (log_start + LOG_BUF_ALIGN_MASK) & ~LOG_BUF_ALIGN_MASK;
@@ -362,7 +370,7 @@ int main(int argc, char **argv) {
   if (dpid < 0) {
       pr_error("daemonize fork failed: %s\n", strerror(errno));
   } else if (dpid > 0) {
-      int code = WIFEXITED(cstatus) ? WEXITSTATUS(cstatus) : 1;
+      int code = (wp == child_pid && WIFEXITED(cstatus)) ? WEXITSTATUS(cstatus) : 1;
       _exit(code);
   }
 

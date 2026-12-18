@@ -151,4 +151,11 @@ int ksu54_policydb_write(struct policydb *p, struct policy_file *fp)
     return (int)ksu54_blr((void *)fn, (unsigned long)p, (unsigned long)fp, 0, 0, 0);
 }
 
+void ksu54_policydb_destroy(struct policydb *p)
+{
+    unsigned long fn = SECOP_FN("policydb_destroy");
+    if (fn)
+        ksu54_blr((void *)fn, (unsigned long)p, 0, 0, 0, 0);
+}
+
 #endif /* KSU_54 */

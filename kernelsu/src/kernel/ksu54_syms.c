@@ -49,7 +49,7 @@ long ksu54_ksys_unshare(unsigned long flags)
     return (long)ksu54_blr((void *)fn, flags, 0, 0, 0, 0);
 }
 
-int ksu54_path_mount(const char *dev_name, struct path *path, const char *type_page,
+int ksu54_path_mount(const char *dev_name, const char __user *dir_name, const char *type_page,
                      unsigned long flags, void *data_page)
 {
     static unsigned long fn;
@@ -57,7 +57,8 @@ int ksu54_path_mount(const char *dev_name, struct path *path, const char *type_p
         fn = ksu54_lookup_sym("do_mount");
     if (!fn)
         return -ENOSYS;
-    return (int)ksu54_blr((void *)fn, (unsigned long)dev_name, (unsigned long)path,
+    /* 5.4 do_mount() takes a user-space directory path, not a struct path. */
+    return (int)ksu54_blr((void *)fn, (unsigned long)dev_name, (unsigned long)dir_name,
                           (unsigned long)type_page, flags, (unsigned long)data_page);
 }
 

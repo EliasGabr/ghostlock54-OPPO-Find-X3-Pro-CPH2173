@@ -16,6 +16,7 @@
 #include "arch.h"
 #include "hook/syscall_event_bridge.h"
 #include "hook/ksu54_hooks.h"
+#include "manager/manager_identity.h"
 
 extern syscall_fn_t *ksu_syscall_table;
 extern void ksu54_disable_seccomp_for_current(void);
@@ -35,9 +36,8 @@ static long ksu54_hook_execve_common(const struct pt_regs *regs, bool at)
  * seccomp filter, and this OPPO ROM's app seccomp policy blocks the reboot(2)
  * magic syscall KSU needs to obtain the driver fd (SIGSYS).  Detect that exec
  * and give the child root with seccomp disabled, exactly like the su path. */
-static bool ksu54_is_manager_ksud(const struct pt_regs *regs)
+static bool ksu54_is_manager_ksud(const char __user *fn)
 {
-    const char __user *fn = (const char __user *)PT_REGS_PARM1(regs);
     char path[256];
     long ret;
 
@@ -50,19 +50,28 @@ static bool ksu54_is_manager_ksud(const struct pt_regs *regs)
     return strstr(path, "libksud.so") != NULL;
 }
 
+/* Only the Manager's own ksud bootstrap needs the app seccomp filter gone;
+ * otherwise any app could clear its filter with a bogus execve path. */
+static void ksu54_maybe_drop_seccomp_for_manager(const struct pt_regs *regs, bool execveat)
+{
+    const char __user *fn = (const char __user *)(execveat ? PT_REGS_PARM2(regs) : PT_REGS_PARM1(regs));
+
+    if (unlikely((is_manager() || current_uid().val == 0) && ksu54_is_manager_ksud(fn))) {
+        pr_info("ksu54: manager ksud bootstrap%s, seccomp off (uid=%d)\n",
+                execveat ? " (execveat)" : "", current_uid().val);
+        ksu54_disable_seccomp_for_current();
+    }
+}
 
 static long ksu54_hook_execve(const struct pt_regs *regs)
 {
-    if (unlikely(ksu54_is_manager_ksud(regs))) {
-        pr_info("ksu54: manager ksud bootstrap, seccomp off (uid=%d)\n", current_uid().val);
-        ksu54_disable_seccomp_for_current();
-        return ksu54_hook_execve_common(regs, false);
-    }
+    ksu54_maybe_drop_seccomp_for_manager(regs, false);
     return ksu54_hook_execve_common(regs, false);
 }
 
 static long ksu54_hook_execveat(const struct pt_regs *regs)
 {
+    ksu54_maybe_drop_seccomp_for_manager(regs, true);
     return ksu54_hook_execve_common(regs, true);
 }
 

@@ -217,14 +217,14 @@ static void search_manager(const char *path, int depth, struct list_head *uid_da
             bool is_manager = is_manager_apk(candidate_path);
             pr_info("Found manager base.apk at path: %s, is_manager: %d\n", candidate_path, is_manager);
 
+            // Only crown if signature verification pass
+            if (unlikely(!is_manager))
+                goto skip_iterate;
+
 #ifdef KSU_54
             /* Prefer the manager APK's bundled libksud.so as the su backend. */
             ksu54_set_ksud_path_from_apk(candidate_path);
 #endif
-
-            // Only crown if signature verification pass
-            if (unlikely(!is_manager))
-                goto skip_iterate;
 
             crown_manager(candidate_path, uid_data);
 

@@ -280,6 +280,17 @@ SELinux：模块默认 setenforce 1（强制模式）；若某状态（例如旧
 
 kernelsu/ 目录下的源代码派生自 [KernelSU](https://github.com/tiann/KernelSU)，按 [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html) 分发，与主仓库的 [Apache-2.0](LICENSE) 分开。
 
+变更说明（v17.2）
+
+· 修复 5.4 移植层问题：
+  - `ksu54_path_mount` 改用 5.4 的 `do_mount(dev, const char __user *dir, ...)` 原型（此前按新内核传 `struct path`，individual 挂载命名空间的 make-rprivate 必然 -EFAULT）
+  - `rules54`：apply / SET_SEPOLICY 结束后对解析出的 policydb 调 `policydb_destroy()`，修复每次注入泄漏数 MB 内核内存
+  - `ksu54_hooks`：manager ksud 的 seccomp 放行仅对 Manager（或 uid 0）生效，其它 App 不能再伪造 `libksud.so` 路径清除自己的 seccomp；execveat 路径同样处理
+  - `throne_tracker`：只有签名校验通过的 Manager 才设置 ksud 路径
+  - `compat54`：`copy_from_user_nofault`/`copy_to_user_nofault` 用 5.4 导出的 `probe_kernel_read/write` 实现，boot 模式下 init.rc 长度补丁恢复
+  - exploit：`waitpid` 异常不再以 0 退出；leak 结果增加 `data_delta` 页对齐/范围校验
+· 未改：`pkg_observer`（5.4 的 fsnotify 没有 `handle_inode_event`，需单独按旧 API 移植）、保活 daemon 语义（需确认设计意图）、policydb 写出缓冲的容量估计。
+
 变更说明（v17.1）
 
 · 移除 `-m/--module`：模块路径固定为 `/data/local/tmp/kernelsu.ko`；`-f` 保留（覆盖已存在的 ko）。旧的 `-m` 各种边界（不存在/文件/目录）随之不存在。

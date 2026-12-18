@@ -93,6 +93,7 @@ void apply_kernelsu_rules()
 {
     struct policydb *db = NULL;
     int ret;
+    int loaded = 0;
 
     if (!getenforce())
         pr_info("SELinux permissive or disabled, apply rules!\n");
@@ -106,6 +107,7 @@ void apply_kernelsu_rules()
     ret = ksu54_read_policydb(db);
     if (ret)
         goto out_free;
+    loaded = 1;
 
     ksu_type(db, KERNEL_SU_DOMAIN, "domain");
     ksu_permissive(db, KERNEL_SU_DOMAIN);
@@ -187,6 +189,8 @@ void apply_kernelsu_rules()
         pr_info("ksu: applied kernelsu rules on 5.4\n");
 
 out_free:
+    if (loaded)
+        ksu54_policydb_destroy(db);
     kfree(db);
 }
 
@@ -463,6 +467,7 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
     int ret;
     int success_cmd_count;
     u32 cmd_index;
+    int loaded = 0;
 
     if (!user_data || !data_len)
         return -EINVAL;
@@ -491,6 +496,7 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
     ret = ksu54_read_policydb(db);
     if (ret)
         goto out_free_db;
+    loaded = 1;
 
     cursor.cur = payload;
     cursor.end = payload + (size_t)data_len;
@@ -539,6 +545,8 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
         ret = success_cmd_count;
 
 out_free_db:
+    if (loaded)
+        ksu54_policydb_destroy(db);
     kfree(db);
 out_free:
     kvfree(payload);

@@ -1,6 +1,7 @@
 #ifndef _KSU54_SYMS_H
 #define _KSU54_SYMS_H
 #include <linux/types.h>
+#include <linux/uaccess.h>
 #include <linux/ptrace.h>
 #include <linux/sched.h>
 #include <linux/fs_struct.h>
@@ -58,7 +59,7 @@ static inline unsigned long ksu54_blr6(void *fn, unsigned long a0, unsigned long
 
 /* typed wrappers */
 long ksu54_ksys_unshare(unsigned long flags);
-int ksu54_path_mount(const char *dev_name, struct path *path, const char *type_page,
+int ksu54_path_mount(const char *dev_name, const char __user *dir_name, const char *type_page,
                      unsigned long flags, void *data_page);
 int ksu54_ns_get_path(struct path *path, struct task_struct *task,
                       const struct proc_ns_operations *ns_ops);

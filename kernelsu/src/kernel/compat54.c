@@ -7,16 +7,17 @@
 #include "klog.h"
 
 
+/* 5.4 has no copy_{from,to}_user_nofault; probe_kernel_{read,write} use
+ * set_fs(KERNEL_DS) internally and are exported, so they cover both user and
+ * kernel pointers without faulting the kernel. */
 long ksu_copy_from_user_nofault(void *dst, const void __user *src, size_t n)
 {
-    (void)dst; (void)src; (void)n;
-    return -EFAULT;
+    return probe_kernel_read(dst, src, n);
 }
 
 long ksu_copy_to_user_nofault(void __user *dst, const void *src, size_t n)
 {
-    (void)dst; (void)src; (void)n;
-    return -EFAULT;
+    return probe_kernel_write(dst, src, n);
 }
 
 struct seccomp_filter;
