@@ -126,6 +126,10 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 }
 #endif
 
+#ifdef CONFIG_HAVE_SYSCALL_TRACEPOINTS
+static bool ksu_sys_enter_tp_registered;
+#endif
+
 void __init ksu_syscall_hook_manager_init(void)
 {
     int ret;
@@ -170,6 +174,7 @@ void __init ksu_syscall_hook_manager_init(void)
     if (ret) {
         pr_err("hook_manager: failed to register sys_enter tracepoint: %d\n", ret);
     } else {
+        ksu_sys_enter_tp_registered = true;
         pr_info("hook_manager: sys_enter tracepoint registered\n");
     }
 #endif
@@ -182,14 +187,17 @@ void __exit ksu_syscall_hook_manager_exit(void)
 {
     pr_info("hook_manager: ksu_hook_manager_exit called\n");
 #ifdef CONFIG_HAVE_SYSCALL_TRACEPOINTS
+    if (ksu_sys_enter_tp_registered) {
 #ifdef KSU_54
-    if (ksu54_tp_sys_enter)
-        tracepoint_probe_unregister(ksu54_tp_sys_enter, ksu_sys_enter_handler, NULL);
+        if (ksu54_tp_sys_enter)
+            tracepoint_probe_unregister(ksu54_tp_sys_enter, ksu_sys_enter_handler, NULL);
 #else
-    unregister_trace_sys_enter(ksu_sys_enter_handler, NULL);
+        unregister_trace_sys_enter(ksu_sys_enter_handler, NULL);
 #endif
-    tracepoint_synchronize_unregister();
-    pr_info("hook_manager: sys_enter tracepoint unregistered\n");
+        tracepoint_synchronize_unregister();
+        ksu_sys_enter_tp_registered = false;
+        pr_info("hook_manager: sys_enter tracepoint unregistered\n");
+    }
 #endif
 
 #ifdef CONFIG_KRETPROBES
