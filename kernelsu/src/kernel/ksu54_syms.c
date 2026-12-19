@@ -266,4 +266,30 @@ void ksu54_patch_vendor_root_check(void)
         pr_info("ksu54: nop oplus kill site rc=%d now=%08x %08x\n",
                 rc, *(u32 *)site, *(u32 *)(site + 4));
     }
+
+    /* The vendor path prints "[OPLUS_ROOT_CHECK]:Kill the process of
+     * escalation..." with a direct printk() immediately before the kill
+     * pair.  Now that the kill is NOPed the message is a false alarm; NOP
+     * that printk too, but only if it really targets printk(). */
+    {
+        u32 pre = *(u32 *)(site - 4);
+        unsigned long printk_fn = ksu54_lookup_sym("printk");
+        unsigned long target = 0;
+
+        if ((pre & 0xFC000000) == 0x94000000) {
+            s32 imm = (s32)(pre & 0x03FFFFFF);
+            if (imm & 0x02000000)
+                imm |= 0xFC000000;
+            target = (unsigned long)((s64)(site - 4) + ((s64)imm << 2));
+        }
+        if (printk_fn && target == printk_fn) {
+            rc = ksu_patch_text((void *)(site - 4), &nop, sizeof(nop),
+                                KSU_PATCH_TEXT_FLUSH_ICACHE | KSU_PATCH_TEXT_FLUSH_DCACHE);
+            pr_debug("ksu54: nop oplus root-check printk rc=%d now=%08x\n",
+                     rc, *(u32 *)(site - 4));
+        } else {
+            pr_warn("ksu54: oplus root-check printk site mismatch: insn=%08x target=0x%lx printk=0x%lx\n",
+                    pre, target, printk_fn);
+        }
+    }
 }
