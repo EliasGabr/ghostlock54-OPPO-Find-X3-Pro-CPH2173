@@ -66,7 +66,8 @@
 - 已授权 app 终端里 `su` → `uid=0(root) context=u:r:ksu:s0`
 - su 后端使用 **Manager APK 目录下的 `lib/arm64/libksud.so`**（不再依赖 /data/adb/ksud）
 - 默认 `setenforce 1`（强制模式）；可用 `permissive=1` 参数保持当前模式
-- 直钩 `sys_call_table`：execve(221)/execveat(281)/newfstatat(79)/faccessat(48)/setresuid(147)
+- 通过永久 CFI-slot gate 挂钩 execve(221)/execveat(281)/newfstatat(79)/faccessat(48)/setresuid(147)；`sys_call_table` 仍指向原 `.cfi_jt` stub
+- 同 boot rmmod/insmod 重载：重载后 su 正常，OPLUS_ROOT_CHECK 日志计数 0
 
 ## 5.4 兼容实现要点
 
@@ -75,9 +76,10 @@
    内联 asm `blr` 蹦床调用（同时绕过 KernelCFI 的类型检查）。
 2. **栈保护**：`-mstack-protector-guard=sysreg -reg=sp_el0 -offset=1624`
    （offset 来自 kheaders 的 asm-offsets.h），否则 TLS 读取会 panic。
-3. **直钩 syscall 表**：5.4 上 tracepoint + ni-slot 分发方案会导致 usap64 崩溃，
-   改为直接改写 sys_call_table 条目并保留原表快照（`ksu54_orig_table`），
-   内部"调用原始 handler"时走快照，避免递归。
+3. **syscall 钩子**：5.4 上 tracepoint + ni-slot 分发方案会导致 usap64 崩溃，
+   改为在 CFI jump slot 上安装永久 gate：sys_call_table 条目仍指向原 `.cfi_jt` stub，
+   只把 stub 的 B 改跳到常驻 vmalloc gate；内部"调用原始 handler"时走
+   `ksu54_orig_table` 快照，避免递归。卸载时等待在途 wrapper 后恢复 stub。
 4. **39-bit VA**：页表遍历不处理内核镜像的 PGD 块映射，内核镜像地址改用
    `__pa_symbol()` 取物理地址后走 fixmap 写。
 5. **rmmod 崩溃**：`free_module()` 在 sysfs kobject 已删除时崩溃，5.4 跳过
@@ -115,8 +117,12 @@ ColorOS 在 kernel 里内置了提权检测，检测到 app uid → 0 会直接�
 修复（`ksu54_patch_vendor_root_check()`，模块 init 时执行）：
 1. 把 `oplus_root_check_succ` 入口补丁为 `ret`
 2. 在 `oplus_invoke_syscall` 中定位 `mov w0,#9 + bl` 指令对，替换为两条 NOP
+3. 把 kill 前的 `bl printk` 替换为 NOP，消除误报的 `[OPLUS_ROOT_CHECK]` 日志
+4. 把 root 检查比较的总入口 `cbz w20,<return>` 改为无条件 `b <return>`：所有 syscall、
+   所有 UID 都不再执行 `is_unlocked`、uid/euid/fsuid 比较与 do_group_exit（vendor 代码仍在但不可达）
 
-两处均通过 `ksu_patch_text`（fixmap + stop_machine）写入，并有回读校验。
+补丁均通过 `ksu_patch_text`（fixmap + stop_machine）写入，并有回读校验。该文本补丁在模块
+rmmod 后保留到重启；同一 boot 重装时 kill site 扫描不到会打印一次 `kill site not found`，属预期。
 
 ## sucompat 修复：终端里 `su` 显示 not found
 
@@ -143,16 +149,19 @@ ColorOS 在 kernel 里内置了提权检测，检测到 app uid → 0 会直接�
   - **`-s/--shell`**：exploit 不 setcon（保持 `u:r:kernel:s0`）并给出 root shell
     （不加载模块），或手动 `runcon u:r:shell:s0 sh 脚本`，或加载时用 `permissive=1`。
 
-## 危险操作记录（勿踩）
+## 卸载 / 重载（5.4）
 
-- **不要用 rmmod 热换模块**：直钩的 syscall 表项在卸载窗口内被并发进程命中会
-  触发内核恐慌（曾实测 panic：`in_group_p` 访问已释放的模块内存）。换版本请
-  重启后在干净状态加载。
-- 恢复系统正常状态（enforcing、清理内核残留）只能重启。
+- 同 boot 内可以 `rmmod kernelsu` 后重新 `insmod`；支持安全卸载的修复包括：
+  - 永久 CFI-slot gate + 卸载时等待在途 wrapper / task_work 后恢复原 stub；
+  - root cred 的 `group_info` 使用内核 `init_groups`（fallback `groups_alloc(0)`），不再引用模块静态对象；
+  - 只注销真正注册过的 `sys_enter` tracepoint，消除 rmmod 的 `tracepoint.c:321` WARNING。
+- 卸载前需确认模块引用数归零：先强停 KSU Manager 等 ksu fd 持有者（`/proc/modules` 中 kernelsu 的 use count 为 0），否则 `rmmod` 返回 busy。重载复用当前 boot 的 `kln`。
+- OPLUS vendor 文本补丁（kill/printk NOP、branch bypass）不会在 rmmod 时还原；要恢复厂商原始内核状态（含 SELinux 注入的 ksu 域）需重启。
+- 历史 panic（已修）：直钩 syscall 卸载窗口的 `in_group_p` UAF；卸载后 KSU root shell fork 在 `prepare_creds()` 中访问已卸载模块的 `root_groups`。
 
 ## 已知问题 / 注意
 
-- 模块无法卸载（rmmod 有竞态风险），重启即消失
+- OPLUS vendor 文本补丁在 rmmod 后保留到重启，重装时 kill site 扫描不到属预期；完整恢复厂商状态需重启
 - 不改任何分区 / boot.img（BL 锁状态下安全）
 - ColorOS 弹出"安全警告"时不要点"立即重启"
 - 首次使用前需在 Manager 里给需要的 app 授权

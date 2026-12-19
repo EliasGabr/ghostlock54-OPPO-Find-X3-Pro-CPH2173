@@ -274,11 +274,25 @@ KernelSU 集成
 
 模块是 runtime 加载（late-load），不修改 boot.img / 任何分区；重启后重新跑一次 ghostlock54 即可。
 
+5.4 移植支持同一 boot 内安全卸载/重载模块（`rmmod kernelsu` 前需释放 KSU Manager 等 ksu fd 持有者，否则引用数非 0 会返回 busy）。重载复用本次 boot 的 kln；要恢复厂商原始内核状态（撤掉 OPLUS 文本补丁、SELinux 注入的 ksu 域等）仍需重启，正常使用仍在重启后重新跑 ghostlock54。
+
 SELinux：模块默认 setenforce 1（强制模式）；若某状态（例如旧的 exploit 破坏过 SELinux）强制模式让系统异常，加载时加 permissive=1 参数保持当前模式。exploit 不再 setcon，提权阶段 SELinux 为 permissive（由 exploit 写入），模块加载不受影响。
 
-详见 kernelsu/README.md 与 kernelsu/SUMMARY_5.4_KSU.md（移植全过程与踩坑记录，包括 ColorOS 隐藏内核反提权 oplus_root_check 的绕过、5.4 原生 sepolicy 注入、终端 su 修复、rmmod panic 教训等）。
+详见 kernelsu/README.md 与 kernelsu/SUMMARY_5.4_KSU.md（移植全过程与踩坑记录，包括 ColorOS 隐藏内核反提权 oplus_root_check 的绕过、5.4 原生 sepolicy 注入、终端 su 修复、安全 rmmod/重载、卸载后 cred group_info 与 tracepoint 修复等）。
 
 kernelsu/ 目录下的源代码派生自 [KernelSU](https://github.com/tiann/KernelSU)，按 [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html) 分发，与主仓库的 [Apache-2.0](LICENSE) 分开。
+
+变更说明（v17.3）
+
+· 5.4 卸载/重载安全：
+  - syscall 钩子改为永久 CFI-slot gate：sys_call_table 仍指向原 `.cfi_jt` stub，只把 stub 的 B 改跳常驻 gate；卸载时清空 fn、等待在途 wrapper 与 allowlist/install-fd 的 task_work 归零，再恢复原 stub。修复卸载窗口内 `in_group_p` 访问已释放模块内存的 panic。
+  - root cred 的 `group_info` 改为内核 `init_groups`（取不到时 `groups_alloc(0)`），不再指向模块静态 `root_groups`；修复卸载后 KSU root shell 下一次 fork 在 `prepare_creds()` 访问已卸载内存的 panic。
+  - 修正 5.4 退出路径：未注册 `sys_enter` tracepoint 时不再调用 `tracepoint_probe_unregister`，消除 `rmmod` 时的 `tracepoint.c:321` WARNING。
+  - 支持同一 boot 内 `rmmod kernelsu` + `insmod ... kln=... level=3` 重载；卸载前需释放 KSU Manager 等 ksu fd 持有者。
+· ColorOS `OPLUS_ROOT_CHECK`：
+  - 保留 kill 站点/printk 去噪，并把 uid/euid/fsuid 比较总入口分支改为无条件跳过，所有 syscall/所有 UID 都不再执行这些比较（vendor 代码仍在但不可达）。
+  - vendor 文本补丁在 rmmod 后保留到重启；重装模块会打印一次 `kill site not found`（预期），比较仍被绕过。
+· 验证范围：本机 5.4.254 上手动 rmmod 成功，同 boot insmod 重载成功；重载后 su（u:r:ksu:s0）正常，OPLUS_ROOT_CHECK 日志计数为 0。tracepoint 退出警告修复已包含在发布的模块中。
 
 变更说明（v17.2）
 
