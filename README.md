@@ -280,6 +280,10 @@ SELinux：模块默认 setenforce 1（强制模式）；若某状态（例如旧
 
 kernelsu/ 目录下的源代码派生自 [KernelSU](https://github.com/tiann/KernelSU)，按 [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html) 分发，与主仓库的 [Apache-2.0](LICENSE) 分开。
 
+变更说明（v17.2）
+
+· 移除“内嵌 ko 与磁盘 kernelsu.ko 尺寸不同”的告警：仍不覆盖已存在文件，只保留普通的 `exists, not overwritten (use -f to force)` 提示。自定义 ko（如 SukiSU-Nova）场景下这条告警只是噪音。
+
 变更说明（v17.1，相对 v17.0）
 
 · 移除 `-m/--module`：模块路径固定为 `/data/local/tmp/kernelsu.ko`；`-f` 保留（覆盖已存在的 ko）。旧的 `-m` 各种边界（不存在/文件/目录）随之不存在。
