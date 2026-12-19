@@ -19,11 +19,27 @@
 #include "infra/su_mount_ns.h"
 #include "hook/tp_marker.h"
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 7, 0)
-static struct group_info root_groups = { .usage = REFCOUNT_INIT(2) };
-#else
-static struct group_info root_groups = { .usage = ATOMIC_INIT(2) };
+/* This must NOT be a module-static object: a root shell created by
+ * escape_with_root_profile() keeps its cred after the module unloads, and
+ * the next fork()/prepare_creds() increments cred->group_info->usage.  If
+ * group_info pointed into module memory that has been freed this faults.
+ * Use the kernel's permanent init_groups, falling back to a kernel
+ * allocation that we intentionally never free. */
+static struct group_info *root_groups;
+
+static struct group_info *ksu_root_groups(void)
+{
+    if (!root_groups) {
+#ifdef KSU_54
+        root_groups = (struct group_info *)ksu54_lookup_sym("init_groups");
 #endif
+        if (!root_groups)
+            root_groups = groups_alloc(0);
+        if (!root_groups)
+            pr_err("ksu: failed to allocate root group_info\n");
+    }
+    return root_groups;
+}
 
 void setup_groups(struct root_profile *profile, struct cred *cred)
 {
@@ -34,9 +50,15 @@ void setup_groups(struct root_profile *profile, struct cred *cred)
 
     if (profile->groups_count == 1 && profile->groups[0] == 0) {
         // setgroup to root and return early.
+        struct group_info *rg = ksu_root_groups();
+
+        if (!rg) {
+            pr_warn("Failed to setgroups, no root group_info\n");
+            return;
+        }
         if (cred->group_info)
             put_group_info(cred->group_info);
-        cred->group_info = get_group_info(&root_groups);
+        cred->group_info = get_group_info(rg);
         return;
     }
 
@@ -249,6 +271,8 @@ void escape_to_root_for_init(void)
 
 void __init ksu_app_profile_init(void)
 {
+    (void)ksu_root_groups();
+
 #if NEED_BACKPORT_COMPAT
     unsigned long size = 0;
     int ret;
