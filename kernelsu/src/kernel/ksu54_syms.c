@@ -292,4 +292,62 @@ void ksu54_patch_vendor_root_check(void)
                     pre, target, printk_fn);
         }
     }
+
+    /* The vendor check itself is entered through "cbz w20, <return>" right
+     * after the syscall, where w20 is the pre-syscall uid.  Turn that gate
+     * into an unconditional branch to the same return path: neither the
+     * is_unlocked() call, the syscall jump table nor any uid/euid/fsuid
+     * comparison runs at all.  The kill/printk patches above stay in place
+     * as a fallback if this branch cannot be located. */
+    {
+        u32 tail = *(u32 *)(site + 8);
+        unsigned long ret_target = 0;
+        unsigned long branch = 0;
+        u32 off;
+
+        if ((tail & 0xFC000000) == 0x14000000) {
+            s32 imm = (s32)(tail & 0x03FFFFFF);
+            if (imm & 0x02000000)
+                imm |= 0xFC000000;
+            ret_target = (unsigned long)((s64)(site + 8) + ((s64)imm << 2));
+        }
+
+        if (ret_target) {
+            for (off = 0; off < (u32)(site - invoke); off += 4) {
+                u32 insn = *(u32 *)(invoke + off);
+
+                if ((insn & 0xFE000000) == 0x34000000 &&
+                    (insn & 0x01000000) == 0 && (insn & 0x1F) == 20) {
+                    s32 imm = (s32)((insn >> 5) & 0x7FFFF);
+                    unsigned long target;
+
+                    if (imm & 0x40000)
+                        imm |= (s32)0xFFF80000;
+                    target = (unsigned long)((s64)(invoke + off) + ((s64)imm << 2));
+                    if (target == ret_target) {
+                        branch = invoke + off;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (branch) {
+            s64 delta = (s64)ret_target - (s64)branch;
+
+            if (delta < -0x8000000LL || delta > 0x07FFFFFCLL || (delta & 3)) {
+                pr_warn("ksu54: oplus root-check branch out of range: 0x%lx -> 0x%lx\n",
+                        branch, ret_target);
+            } else {
+                u32 b_insn = 0x14000000U | ((u32)(delta >> 2) & 0x03FFFFFFU);
+
+                rc = ksu_patch_text((void *)branch, &b_insn, sizeof(b_insn),
+                                    KSU_PATCH_TEXT_FLUSH_ICACHE | KSU_PATCH_TEXT_FLUSH_DCACHE);
+                pr_debug("ksu54: bypass oplus root-check branch rc=%d now=%08x\n",
+                         rc, *(u32 *)branch);
+            }
+        } else {
+            pr_warn("ksu54: oplus root-check entry branch not found\n");
+        }
+    }
 }
