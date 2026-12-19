@@ -3,6 +3,7 @@
 #include <linux/rculist.h>
 #include <linux/mutex.h>
 #include <linux/task_work.h>
+#include <linux/atomic.h>
 #include <linux/capability.h>
 #include <linux/compiler.h>
 #include <linux/fs.h>
@@ -482,6 +483,15 @@ bool ksu_get_allow_list(int *array, u16 length, u16 *out_length, u16 *out_total,
     return true;
 }
 
+#ifdef KSU_54
+static atomic_t ksu54_allowlist_tw = ATOMIC_INIT(0);
+
+int ksu54_allowlist_tw_pending(void)
+{
+    return atomic_read(&ksu54_allowlist_tw);
+}
+#endif
+
 // TODO: move to kernel thread or work queue
 static void do_persistent_allow_list(struct callback_head *_cb)
 {
@@ -520,6 +530,9 @@ close_file:
 out:
     revert_creds(saved);
     kfree(_cb);
+#ifdef KSU_54
+    atomic_dec(&ksu54_allowlist_tw);
+#endif
 }
 
 void ksu_persistent_allow_list()
@@ -541,9 +554,15 @@ void ksu_persistent_allow_list()
         goto put_task;
     }
     cb->func = do_persistent_allow_list;
+#ifdef KSU_54
+    atomic_inc(&ksu54_allowlist_tw);
+#endif
     if (ksu54_task_work_add(tsk, cb, true)) {
         kfree(cb);
         pr_warn("save_allow_list add task_work failed\n");
+#ifdef KSU_54
+        atomic_dec(&ksu54_allowlist_tw);
+#endif
     }
 
 put_task:

@@ -26,4 +26,7 @@ bool ksu_is_su_session_fd(const struct file *filp);
 
 void ksu_supercalls_init(void);
 void ksu_supercalls_exit(void);
+#ifdef KSU_54
+int ksu54_fd_tw_pending(void);
+#endif
 #endif // __KSU_H_SUPERCALL

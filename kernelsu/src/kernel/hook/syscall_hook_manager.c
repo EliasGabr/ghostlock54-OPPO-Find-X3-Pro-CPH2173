@@ -203,6 +203,10 @@ void __exit ksu_syscall_hook_manager_exit(void)
     ksu_unregister_syscall_hook(__NR_newfstatat);
     ksu_unregister_syscall_hook(__NR_faccessat);
 
+#ifdef KSU_54
+    ksu54_uninstall_table_hooks();
+#endif
+
     ksu_syscall_hook_exit();
 
     ksu_sucompat_exit();

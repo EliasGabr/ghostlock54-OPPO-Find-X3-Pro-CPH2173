@@ -29,7 +29,9 @@ extern syscall_fn_t *ksu54_orig_table;
 extern int ksu54_level;
 extern void ksu54_level_banner(void);
 #define ksu_tasklist_lock_ptr ksu54_tasklist_lock
+#define ksu_nocfi __nocfi
 #else
 #define ksu_tasklist_lock_ptr (&tasklist_lock)
+#define ksu_nocfi
 #endif
 #endif

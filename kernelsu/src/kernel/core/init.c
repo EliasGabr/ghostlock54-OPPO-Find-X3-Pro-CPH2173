@@ -6,6 +6,7 @@
 #include <linux/sched.h>
 #include <linux/workqueue.h>
 #include <linux/moduleparam.h>
+#include <linux/delay.h>
 
 #include "policy/allowlist.h"
 #include "policy/app_profile.h"
@@ -261,6 +262,26 @@ void __exit kernelsu_exit(void)
 
     // Wait for any in-flight RCU readers (e.g. handler traversing allow_list)
     synchronize_rcu();
+
+#ifdef KSU_54
+    /* The only module callbacks that can still be queued on another task are
+     * the two task_work items: persistent allowlist save and install-fd from
+     * the reboot kprobe.  Both call module code and run on return to user;
+     * wait for them before the module image goes away.  No new work can be
+     * queued: the reboot kprobe is gone and allowlist saves need either an
+     * open driver fd (which blocks rmmod) or the drained syscall hooks. */
+    {
+        int aw = ksu54_allowlist_tw_pending();
+        int fw = ksu54_fd_tw_pending();
+
+        if (aw || fw) {
+            pr_info("ksu54: waiting for task_work (allowlist=%d, fd=%d)\n", aw, fw);
+            while (ksu54_allowlist_tw_pending() || ksu54_fd_tw_pending())
+                msleep(10);
+            pr_info("ksu54: pending task_work drained\n");
+        }
+    }
+#endif
 
     // Phase 2: Now safe to release data structures
     ksu_observer_exit();

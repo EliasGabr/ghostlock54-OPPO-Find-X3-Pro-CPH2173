@@ -8,6 +8,7 @@
 #include <linux/slab.h>
 #include <linux/syscalls.h>
 #include <linux/task_work.h>
+#include <linux/atomic.h>
 #include <linux/uaccess.h>
 #include <linux/version.h>
 
@@ -99,6 +100,15 @@ bool ksu_is_su_session_fd(const struct file *filp)
     return context && (context->permissions & KSU_DRIVER_PERMISSION_SU_SESSION);
 }
 
+#ifdef KSU_54
+static atomic_t ksu54_fd_tw = ATOMIC_INIT(0);
+
+int ksu54_fd_tw_pending(void)
+{
+    return atomic_read(&ksu54_fd_tw);
+}
+#endif
+
 static void ksu_install_fd_tw_func(struct callback_head *cb)
 {
     struct ksu_install_fd_tw *tw = container_of(cb, struct ksu_install_fd_tw, cb);
@@ -111,6 +121,9 @@ static void ksu_install_fd_tw_func(struct callback_head *cb)
     }
 
     kfree(tw);
+#ifdef KSU_54
+    atomic_dec(&ksu54_fd_tw);
+#endif
 }
 
 static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
@@ -130,9 +143,15 @@ static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
         tw->outp = (int __user *)arg4;
         tw->cb.func = ksu_install_fd_tw_func;
 
+#ifdef KSU_54
+        atomic_inc(&ksu54_fd_tw);
+#endif
         if (ksu54_task_work_add(current, &tw->cb, true)) {
             kfree(tw);
             pr_warn("install fd add task_work failed\n");
+#ifdef KSU_54
+            atomic_dec(&ksu54_fd_tw);
+#endif
         }
     }
 

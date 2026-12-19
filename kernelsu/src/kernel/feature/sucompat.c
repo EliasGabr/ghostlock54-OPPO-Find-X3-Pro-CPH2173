@@ -79,7 +79,7 @@ static bool is_ksud_exists()
     return true;
 }
 
-long ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
+long ksu_nocfi ksu_handle_faccessat_sucompat(int orig_nr, struct pt_regs *regs)
 {
     const char __user **filename_user, *orig_filename;
     long ret;
@@ -114,7 +114,7 @@ do_orig_facessat:
     return ksu_syscall_table_orig[orig_nr](regs);
 }
 
-long ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
+long ksu_nocfi ksu_handle_stat_sucompat(int orig_nr, struct pt_regs *regs)
 {
     const char __user **filename_user, *orig_filename;
     long ret;
@@ -149,7 +149,7 @@ do_orig_stat:
     return ksu_syscall_table_orig[orig_nr](regs);
 }
 
-static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
+static long ksu_nocfi ksu_handle_execve_sucompat_common(const char __user **filename_user,
                                               const char __user *const __user *argv_user, unsigned long envp,
                                               bool execveat, int orig_nr, struct pt_regs *regs)
 {
@@ -248,13 +248,13 @@ do_orig_execve:
     return ksu_syscall_table_orig[orig_nr](regs);
 }
 
-long ksu_handle_execve_sucompat(const char __user **filename_user, int orig_nr, struct pt_regs *regs)
+long ksu_nocfi ksu_handle_execve_sucompat(const char __user **filename_user, int orig_nr, struct pt_regs *regs)
 {
     return ksu_handle_execve_sucompat_common(filename_user, (const char __user *const __user *)PT_REGS_PARM2(regs),
                                              PT_REGS_PARM3(regs), false, orig_nr, regs);
 }
 
-long ksu_handle_execveat_sucompat(const char __user **filename_user, int orig_nr, struct pt_regs *regs)
+long ksu_nocfi ksu_handle_execveat_sucompat(const char __user **filename_user, int orig_nr, struct pt_regs *regs)
 {
     return ksu_handle_execve_sucompat_common(filename_user, (const char __user *const __user *)PT_REGS_PARM3(regs),
                                              PT_REGS_SYSCALL_PARM4(regs), true, orig_nr, regs);
