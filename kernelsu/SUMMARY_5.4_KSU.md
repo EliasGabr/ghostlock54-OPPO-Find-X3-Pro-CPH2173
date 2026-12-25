@@ -1,7 +1,11 @@
-# OPPO Reno7 5G（PFJM10）KernelSU 3.3.2 移植记录
+# OPPO Find X3 Pro（CPH2173）KernelSU 3.3.2 移植记录
 
-本目录是 KernelSU v3.3.2 针对本机内核 `5.4.254-qgki-gaa96eae94d32` 的移植，
+本目录是 KernelSU v3.3.2 针对本机内核 `5.4.254-qgki-g6a44713e0429`（CPH2173 / ColorOS 14）的移植，
 以运行时内核模块（late-load）方式加载，不改动 boot.img / 任何分区。
+
+CPH2173 移植使用目标 IKHEADERS 头文件和目标 vmlinux 生成的 `Module.symvers`（`build/target-kernel`）构建；
+目标内核使用全局 `__stack_chk_guard`（未启用 `CONFIG_STACKPROTECTOR_PER_TASK`），模块直接导入该符号。
+当前已完成静态构建校验，真机加载与 `su` 验证待设备连接后进行。
 
 ## 文件放置（重要）
 
@@ -51,7 +55,7 @@
 1. 默认模式提权成功后释放内嵌模块到 `/data/local/tmp/kernelsu.ko`
    （已存在则跳过，`-f` 覆盖）
 2. 模块已加载（`/sys/module/kernelsu` 存在）→ 跳过（不卸载、不杀进程）
-3. 否则 `finit_module`，参数 `kln=0x<runtime_text+0x368354> level=3`：
+3. 否则 `finit_module`，参数 `kln=0x<runtime_text+0x360d20> level=3`：
    `kln` 来自 exploit 的 text base 泄漏，不依赖 `/proc/kallsyms`，也不需要 root shell
 4. 加载成功提示手动打开 KernelSU Manager；失败回退临时 root shell 并按失败状态返回
 
@@ -74,8 +78,8 @@
 1. **符号解析**：vendor 内核未导出 `kallsyms_lookup_name` 等符号。加载时通过
    `kln=` 模块参数传入该函数地址（root 读 /proc/kallsyms 可得），模块内用
    内联 asm `blr` 蹦床调用（同时绕过 KernelCFI 的类型检查）。
-2. **栈保护**：`-mstack-protector-guard=sysreg -reg=sp_el0 -offset=1624`
-   （offset 来自 kheaders 的 asm-offsets.h），否则 TLS 读取会 panic。
+2. **栈保护**：CPH2173 目标内核使用全局 `__stack_chk_guard`（无 `CONFIG_STACKPROTECTOR_PER_TASK`），
+   模块直接导入目标内核导出的 `__stack_chk_guard`，不再使用 Reno7 的 per-task `sp_el0` sysreg guard。
 3. **syscall 钩子**：5.4 上 tracepoint + ni-slot 分发方案会导致 usap64 崩溃，
    改为在 CFI jump slot 上安装永久 gate：sys_call_table 条目仍指向原 `.cfi_jt` stub，
    只把 stub 的 B 改跳到常驻 vmalloc gate；内部"调用原始 handler"时走

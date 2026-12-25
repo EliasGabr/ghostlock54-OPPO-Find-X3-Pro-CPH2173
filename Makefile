@@ -16,12 +16,12 @@
 #
 #   make                 # build module + ghostlock54
 #   make KO_SRC=/path/to/kernelsu.ko   # embed a prebuilt custom ko (skip module build)
-#   make KSU_VERSION=32715             # override KernelSU module version (default 32680)
+#   make KSU_VERSION=32767             # override KernelSU module version (default kernelsu/KSU_VERSION)
 #   make STRIP=0         # keep debug info in the embedded ko (bigger binary)
 #   make module          # build module only
 #   make clean
 
-KERNEL_DIR  ?= kernel
+KERNEL_DIR  ?= build/target-kernel
 MODULE_SH   := kernelsu/build.sh
 KO_SRC      ?=
 KO          := kernelsu/src/kernel/kernelsu.ko
@@ -32,7 +32,23 @@ SRC_DIR     := src
 SRCS        := $(wildcard $(SRC_DIR)/*.c)
 OBJS        := $(SRCS:.c=.o)
 HDRS        := $(wildcard $(SRC_DIR)/*.h)
-CC          ?= clang
+# The userspace binary must be aarch64 Android. On Termux/arm64 the native
+# compiler is already aarch64; on x86_64 hosts default to the Android NDK
+# aarch64 wrapper when present. Override CC=... to use another toolchain.
+ifeq ($(origin CC),default)
+  ifeq ($(shell uname -m),x86_64)
+    NDK_BIN := $(firstword $(wildcard $(ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/linux-x86_64/bin $(ANDROID_NDK_ROOT)/toolchains/llvm/prebuilt/linux-x86_64/bin /opt/android-ndk/toolchains/llvm/prebuilt/linux-x86_64/bin))
+    ifneq ($(NDK_BIN),)
+      CC := $(NDK_BIN)/aarch64-linux-android34-clang
+    else
+      CC := clang
+    endif
+  else
+    CC := clang
+  endif
+endif
+LLVM_STRIP   ?= $(if $(NDK_BIN),$(NDK_BIN)/llvm-strip,llvm-strip)
+LLVM_OBJCOPY ?= $(if $(NDK_BIN),$(NDK_BIN)/llvm-objcopy,llvm-objcopy)
 CFLAGS      ?= -O2 -pthread
 STRIP       ?= 1
 KSU_VERSION ?=
@@ -47,7 +63,7 @@ endif
 
 module:
 ifeq ($(KO_SRC),)
-	KERNEL_DIR=$(KERNEL_DIR) KSU54_KSU_VERSION="$(KSU_VERSION)" sh $(MODULE_SH)
+	$(if $(NDK_BIN),PATH="$(NDK_BIN):$$PATH" )KERNEL_DIR=$(KERNEL_DIR) KSU54_KSU_VERSION="$(KSU_VERSION)" sh $(MODULE_SH)
 	@echo "[make] module -> $(KO)"
 else
 	@echo "[make] custom ko: $(KO_SRC) (module build skipped)"
@@ -58,18 +74,18 @@ $(BIN): $(OBJS) module $(HDRS)
 	  test -f "$(KO_SRC)" || { echo "[make] custom ko not found: $(KO_SRC)"; exit 1; }; \
 	  if [ "$(STRIP)" = "1" ]; then \
 	    rm -f $(KO_STRIP); \
-	    llvm-strip --strip-debug -o $(KO_STRIP) "$(KO_SRC)"; \
+	    $(LLVM_STRIP) --strip-debug -o $(KO_STRIP) "$(KO_SRC)"; \
 	  else \
 	    cp -f "$(KO_SRC)" $(KO_STRIP); \
 	  fi; \
 	elif [ "$(STRIP)" = "1" ]; then \
 	  rm -f $(KO_STRIP); \
-	  llvm-strip --strip-debug -o $(KO_STRIP) $(KO); \
+	  $(LLVM_STRIP) --strip-debug -o $(KO_STRIP) $(KO); \
 	else \
 	  ln -sfn $(CURDIR)/$(KO) $(KO_STRIP); \
 	fi
 	@echo "[make] embedded ko: $$(stat -Lc %s $(KO_STRIP)) bytes"
-	( cd $(dir $(KO_STRIP)) && llvm-objcopy -I binary -O elf64-littleaarch64 -B aarch64 \
+	( cd $(dir $(KO_STRIP)) && $(LLVM_OBJCOPY) -I binary -O elf64-littleaarch64 -B aarch64 \
 	  --redefine-sym _binary_kernelsu_stripped_ko_start=_binary_kernelsu_ko_start \
 	  --redefine-sym _binary_kernelsu_stripped_ko_end=_binary_kernelsu_ko_end \
 	  --redefine-sym _binary_kernelsu_stripped_ko_size=_binary_kernelsu_ko_size \

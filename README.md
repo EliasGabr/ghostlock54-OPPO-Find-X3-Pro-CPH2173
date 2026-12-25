@@ -1,15 +1,22 @@
-GhostLock54 for OPPO Reno7 5G
+GhostLock54 for OPPO Find X3 Pro (CPH2173)
 
-针对 OPPO Reno7 5G（型号 OP5227）的 GhostLock（CVE-2026-43499）移植版。
+针对 OPPO Find X3 Pro（型号 CPH2173，CPH2173_14.0.0.2102(EX01C30P01)）的 GhostLock（CVE-2026-43499）移植版。
 
-目标内核：5.4.254-qgki-gaa96eae94d32，Android 13。
+目标内核：5.4.254-qgki-g6a44713e0429，ColorOS 14 / Android 14。
+
+CPH2173 移植要点：
+
+- 所有符号偏移、leak 窗口、fake-lock 窗口和 waiter 栈几何已按目标 vmlinux 重新标定，集中在 `src/kernel_offsets.h`。
+- 目标内核使用全局 `__stack_chk_guard`（无 `CONFIG_STACKPROTECTOR_PER_TASK`），模块直接导入目标内核导出的 `__stack_chk_guard`。
+- 模块使用目标 IKHEADERS 头文件和由目标 vmlinux 生成的 `Module.symvers` 构建（`build/target-kernel`），vermagic、158 项 `__versions` CRC、CFI typeid 与重定位类型均已静态校验。
+- 当前构建使用 NDK clang 21.0.0；目标内核由 clang 11.0.2 构建，运行时兼容性仍需真机验证。
 
 本程序通过 futex PI 越界写获得内核任意写原语，把目标进程的 cred 指针整体替换为 init_cred，并清掉 seccomp，达到：
 
 · 真实 uid=0 / gid=0 / euid=0 / egid=0
 · 完整 capability 集合（CapPrm / CapEff / CapBnd = 0x0000003fffffffff，来自 init_cred）
 · SELinux 切换为 Permissive（enforce 1 → 0）
-· 清目标任务的 task_struct.seccomp，让子进程 fork 后不再被 Android seccomp filter 拦截（Seccomp: 0）
+· 运行环境：请用 `adb shell`（uid 2000）或 root 启动；adb shell 子进程通常为 `Seccomp: 0`（当前版本不再写 `task_struct.seccomp`；若在带 seccomp filter 的 App 进程内运行，`finit_module` 可能被拦截）
 · SELinux 域：**不做 setcon**，子进程保持 init_cred 绑定的 `u:r:kernel:s0`（exploit 已先把 SELinux 切到 permissive，kernel 域可直接执行命令）
 · `-s/--shell` 模式：提权成功后直接在当前终端弹出拥有完整 Root 权限的 # Shell（不加载 KernelSU）
 
@@ -21,7 +28,7 @@ GhostLock54 for OPPO Reno7 5G
 · /data/local/tmp/kernelsu.ko —— KernelSU 模块，**内嵌在 ghostlock54 里，运行时释放（已存在则跳过，-f 覆盖）**
 
 KernelSU 加载不再经过 shell 脚本：默认模式提权成功后，子进程直接用
-`finit_module` 系统调用加载模块（`kln` 由 `runtime_text + 0x368354` 算出），
+`finit_module` 系统调用加载模块（`kln` 由 `runtime_text + 0x360d20` 算出），
 完成后提示手动打开 KernelSU Manager。
 
 两种使用模式：
@@ -87,13 +94,23 @@ ghostlock54                               # 最终单文件
 运行时 ghostlock54 释放到 /data/local/tmp 的文件名始终是 `kernelsu.ko`。
 
 ```sh
-make            # 默认 STRIP=1：内嵌前去掉 ko 的调试段（stripped ko 约 356KB，二进制约 397KB）
-make STRIP=0    # 保留完整 ko（约 7.3MB，二进制约 7.4MB）
+# 默认 KERNEL_DIR=build/target-kernel（CPH2173 目标头文件 + Module.symvers）
+make            # 默认 STRIP=1：内嵌前去掉 ko 的调试段（stripped ko 约 385KB，二进制约 425KB）
+make STRIP=0    # 保留完整 ko（约 7.7MB，二进制约 7.8MB）
 make KO_SRC=/path/to/kernelsu.ko   # 不编模块，直接内嵌自定义 ko
 make KSU_VERSION=32767   # 指定模块版本号（需与 Manager 对齐；默认读 kernelsu/KSU_VERSION）
 make module     # 只编模块 -> kernelsu/src/kernel/kernelsu.ko
 make clean
 ```
+
+在 x86_64 主机上，Makefile 会自动优先使用 `/opt/android-ndk`（或 `ANDROID_NDK_HOME`/`ANDROID_NDK_ROOT`）下的 NDK aarch64 clang 和 LLVM 工具；也可以显式指定：
+
+```sh
+PATH=/opt/android-ndk/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH \
+  make CC=aarch64-linux-android34-clang
+```
+
+在 Termux/arm64 上直接 `make` 即可（使用本机 clang）。模块构建脚本 `kernelsu/build.sh` 默认也使用 `build/target-kernel`，不再使用仓库内旧的 Reno7 `kernel/` 源码树。
 
 
 
@@ -174,12 +191,12 @@ CapEff 为 0x3fffffffff，即 bit 0..37 全 1，共 38 位，对应 Linux 5.4 �
 
 越界写必须选可写地址
 
-反汇编 rb_erase 可见写入路径末尾会 dereference 被写值：
+反汇编 rb_erase 可见写入路径末尾会 dereference 被写值（不同内核寄存器分配略有差异）：
 
 ```
-ffffffc011705d58:  str x9, [x8, #8]     ; *(target) = value
-ffffffc011705d5c:  cbz x9, #0xffffffc011705e04
-ffffffc011705d60:  str x10, [x9]        ; *(value) = x10   <-- 会解引用
+str  x9, [x8, #8]   ; *(target) = value
+cbz  x9, ...
+str  x10, [x9]      ; *(value) = x10   <-- 会解引用
 ```
 
 因此 value 必须是可读写内核地址。这里用 k_write_value = (__log_buf 上界 + 0xffff) & ~0xffff 作为底，再或上 0xffff 掩码。deref 落在 __log_buf 同一 64 KiB 页内，安全。
@@ -188,7 +205,7 @@ cred 指针替换
 
 本版本采用 cred 整体替换，不逐字段改 cred：
 
-· 读 init_task 附近的 init_cred 静态地址（偏移 0x2caf850），由 KASLR slide 推导
+· 读 init_task 附近的 init_cred 静态地址（偏移 0x2c808b0），由 KASLR slide 推导
 · 把 child 的 task->cred（+0x808）和 task->real_cred（+0x800）都指向 init_cred
 · 修补 init_cred->uid / gid（+0x04），确保 uid=0（init_cred 原本就是 0，保险起见再写一次）
 
@@ -212,15 +229,15 @@ cred 指针替换
 
 关键偏移
 
-task_struct.seccomp 由 __secure_computing 的 mrs x8, sp_el0; ldr w9, [x8, #0x8d0] 反汇编得到；init_cred 地址由 init_task 符号和本地偏移交叉验证。
+task_struct.seccomp 偏移由目标内核 `__secure_computing` 反汇编确认；init_cred 地址由 init_task 符号和本地偏移交叉验证。
 
 字段 偏移
 cred->uid / gid +0x04 / +0x08
 task->real_cred +0x800
 task->cred +0x808
 task->seccomp +0x8d0
-init_task 0x2ca2800（静态链接基址相对偏移）
-init_cred 0x2caf850
+init_task 0x2c74000（静态链接基址相对偏移）
+init_cred 0x2c808b0
 
 fake lock 窗口
 

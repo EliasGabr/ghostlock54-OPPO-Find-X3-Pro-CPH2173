@@ -1,6 +1,8 @@
-# 面向 OPPO Reno7 5G（PFJM10）的 KernelSU 3.3.2 移植
+# 面向 OPPO Find X3 Pro（CPH2173）的 KernelSU 3.3.2 移植
 
-本目录是 KernelSU v3.3.2 针对本机内核 `5.4.254-qgki-gaa96eae94d32` 的移植，以运行时内核模块（late-load）加载，不改动 boot.img / 任何分区。
+本目录是 KernelSU v3.3.2 针对本机内核 `5.4.254-qgki-g6a44713e0429`（CPH2173 / ColorOS 14）的移植，以运行时内核模块（late-load）加载，不改动 boot.img / 任何分区。
+
+模块使用目标内核 IKHEADERS 头文件和目标 vmlinux 生成的 `Module.symvers`（`build/target-kernel`）构建；目标内核使用全局 `__stack_chk_guard`，模块直接导入该导出符号。
 
 ## 文件放置（重要）
 
@@ -38,7 +40,7 @@ KernelSU 加载逻辑已集成进 `ghostlock54` 本体，**不再需要任何 sh
 1. 默认模式提权成功后释放内嵌的 `kernelsu.ko` 到 `/data/local/tmp/kernelsu.ko`
    （已存在则跳过，`-f` 覆盖）
 2. `/sys/module/kernelsu` 已存在 → 跳过加载（不卸载、不杀进程）
-3. 否则 `finit_module(fd, "kln=0x<runtime_text+0x368354> level=3")`，
+3. 否则 `finit_module(fd, "kln=0x<runtime_text+0x360d20> level=3")`，
    `kln` 由 exploit 泄漏的 text base 直接算出，不读 `/proc/kallsyms`、不需要 root shell
 4. 加载失败时回退到一个临时 root shell，退出后按失败状态返回；成功后提示手动打开 KernelSU Manager
 
@@ -84,7 +86,8 @@ KernelSU 加载逻辑已集成进 `ghostlock54` 本体，**不再需要任何 sh
 - 通过永久 CFI-slot gate 挂钩 execve/execveat/newfstatat/faccessat/setresuid（`sys_call_table` 仍指向原 `.cfi_jt` stub，只改写 stub 的 B 跳板），规避 5.4 上 tracepoint 方案对 usap64 的崩溃，并支持安全卸载/重载
 - 修复 `strncpy_from_user_nofault` 参数顺序（否则终端里 `su` 永远 not found）
 - 5.4 原生 sepolicy 注入（`security_read_policy` → `policydb_read` → 加规则 → `policydb_write` → `security_load_policy`），真正生成 `u:r:ksu:s0` 域
-- 绕开 ColorOS 隐藏内核反提权：`oplus_root_check_succ` 入口改 `ret`，`oplus_invoke_syscall` 的 kill/printk 改 NOP，并把 uid/euid/fsuid 比较总入口分支改为无条件跳过（全局生效，vendor 代码仍在但不可达）
+- 绕开 ColorOS 隐藏内核反提权：`oplus_root_check_succ` 入口改 `ret`，`oplus_invoke_syscall` 的 kill/printk 改 NOP，并把 uid/euid/fsuid 比较总入口分支改为无条件跳过（全局生效，vendor 代码仍在但不可达）；CPH2173 目标地址已重新标定
+- 当前 CPH2173 模块已完成静态构建校验（vermagic、`__versions` CRC、CFI typeid、重定位类型、导出符号），真机加载/`su` 验证待设备连接后进行
 - su 后端使用 Manager APK 目录下的 `lib/arm64/libksud.so`
 
 ## 许可

@@ -58,10 +58,10 @@ void sigusr2(int sig, siginfo_t *info, void *opaque) {
   unsigned char *start = uc->uc_mcontext.__reserved;
   struct k_fpsimd_context *fp = find_fpsimd(start, start +
                                              sizeof(uc->uc_mcontext.__reserved));
-  if (!fp || (size_t)0x108 + 0x50 > sizeof(fp->vregs)) {
+  if (!fp || (size_t)STAMP_VREGS_OFF + 0x50 > sizeof(fp->vregs)) {
     atomic_store(&stamp_status, -1); atomic_store(&stamp_done, 1); return;
   }
-  uint64_t *w = (uint64_t *)(void *)(fp->vregs + 0x108);
+  uint64_t *w = (uint64_t *)(void *)(fp->vregs + STAMP_VREGS_OFF);
   memset(w, 0, 0x50);
   w[0] = atomic_load(&stamp_parent);
   w[1] = atomic_load(&stamp_value);

@@ -43,40 +43,8 @@
 #endif
 #endif
 
-// workaround for A12-5.10 kernel
-// Some third-party kernel (e.g. linegaeOS) uses wrong toolchain, which supports
-// CC_HAVE_STACKPROTECTOR_SYSREG while gki's toolchain doesn't.
-// Therefore, ksu lkm, which uses gki toolchain, requires this __stack_chk_guard,
-// while those third-party kernel can't provide.
-// Thus, we manually provide it instead of using kernel's
-#if defined(CONFIG_STACKPROTECTOR) &&                                                                                  \
-    (defined(CONFIG_ARM64) && defined(MODULE) && !defined(CONFIG_STACKPROTECTOR_PER_TASK))
-#include <linux/stackprotector.h>
-#include <linux/random.h>
-unsigned long __stack_chk_guard __ro_after_init __attribute__((visibility("hidden")));
-
-__attribute__((no_stack_protector)) void __init ksu_setup_stack_chk_guard()
-{
-    unsigned long canary;
-
-    /* Try to get a semi random initial value. */
-    get_random_bytes(&canary, sizeof(canary));
-    canary ^= LINUX_VERSION_CODE;
-    canary &= CANARY_MASK;
-    __stack_chk_guard = canary;
-}
-
-__attribute__((naked)) int __init kernelsu_init_early(void)
-{
-    asm("mov x19, x30;\n"
-        "bl ksu_setup_stack_chk_guard;\n"
-        "mov x30, x19;\n"
-        "b kernelsu_init;\n");
-}
-#define NEED_OWN_STACKPROTECTOR 1
-#else
-#define NEED_OWN_STACKPROTECTOR 0
-#endif
+/* CPH2173 uses the kernel's global __stack_chk_guard (exported by the
+ * target kernel), so the module imports it like any other kernel symbol. */
 
 struct cred *ksu_cred;
 
@@ -301,11 +269,7 @@ void __exit kernelsu_exit(void)
     put_cred(ksu_cred);
 }
 
-#if NEED_OWN_STACKPROTECTOR
-module_init(kernelsu_init_early);
-#else
 module_init(kernelsu_init);
-#endif
 module_exit(kernelsu_exit);
 
 MODULE_LICENSE("GPL");
